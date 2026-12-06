@@ -1,5 +1,6 @@
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
+from ..model import analyse_system, format_metric, parse_float, parse_int
 from ..widgets import ParamForm, RangePanel, ResultsTable, vertical_separator
 
 
@@ -25,55 +26,81 @@ class CompareTab(ttk.Frame):
 
         vertical_separator(top)
 
-        self.range_panel = RangePanel(top, "Porównaj", self.compare)
+        self.range_panel = RangePanel(top, "Porównaj", self.compare, max_to=4)
         self.range_panel.pack(side="left")
 
-        self.results = ResultsTable(self, columns=2)
+        self.params.vars[3][0].trace_add("write", self._sync_max_to)
+        self.params.vars[3][1].trace_add("write", self._sync_max_to)
+
+        self.results = ResultsTable(self, columns=2, headers=["System 1:", "System 2:"])
         self.results.pack(fill="both", expand=True, padx=10, pady=(5, 10))
 
+    def _sync_max_to(self, *_args):
+        valid_ns = []
+        for col in (0, 1):
+            try:
+                val = parse_int(self.params.vars[3][col].get(), "N")
+                if val >= 1:
+                    valid_ns.append(val)
+            except ValueError:
+                pass
+        if valid_ns:
+            self.range_panel.set_max_to(max(valid_ns))
+
+    def _analyse_column(self, col: int, label: str):
+        try:
+            lam = parse_float(self.params.vars[0][col].get(), "intensywność zgłoszeń lam")
+            mu = parse_float(self.params.vars[1][col].get(), "średnia intensywność obsługi mi")
+            m = parse_int(self.params.vars[2][col].get(), "liczba kanałów obsługi")
+            N = parse_int(self.params.vars[3][col].get(), "maksymalna liczba zgłoszeń")
+            return analyse_system(lam, mu, m, N)
+        except ValueError as error:
+            raise ValueError(f"{label}: {error}") from None
+
     def compare(self):
-        lam1 = float(self.params.vars[0][0].get())  # lam, System 1
-        lam2 = float(self.params.vars[0][1].get())  # lam, System 2
-        mu1 = float(self.params.vars[1][0].get())  # mi,  System 1
-        mu2 = float(self.params.vars[1][1].get())  # mi,  System 2
-        m1 = int(self.params.vars[2][0].get())  # Liczba kanałów obsługi, System 1
-        m2 = int(self.params.vars[2][1].get())  # Liczba kanałów obsługi, System 2
-        N1 = int(self.params.vars[3][0].get())  # Maksymalna liczba zgłoszeń, System 1
-        N2 = int(self.params.vars[3][1].get())  # Maksymalna liczba zgłoszeń, System 2
+        try:
+            res1 = self._analyse_column(0, "System 1")
+            res2 = self._analyse_column(1, "System 2")
 
-        calc_probs = self.range_panel.calc_probabilities.get()  # "Oblicz prawdopodobieństwa" checkbox (bool)
-        k_from = int(self.range_panel.range_from.get())  # "od"
-        k_to = int(self.range_panel.range_to.get())  # "do"
+            calc_probs = self.range_panel.calc_probabilities.get()
+            if calc_probs:
+                k_from = parse_int(self.range_panel.range_from.get(), "zakres od")
+                k_to = parse_int(self.range_panel.range_to.get(), "zakres do")
+                max_n = max(res1.N, res2.N)
+                if k_from < 0 or k_to < 0:
+                    raise ValueError(
+                        "Zakres indeksów prawdopodobieństw nie może zawierać wartości ujemnych."
+                    )
+                if k_from > k_to:
+                    raise ValueError(
+                        f"Początek zakresu prawdopodobieństw (od = {k_from}) "
+                        f"nie może przekraczać końca zakresu (do = {k_to})."
+                    )
+                if k_to > max_n:
+                    raise ValueError(
+                        f"Koniec zakresu prawdopodobieństw (do = {k_to}) nie może przekraczać "
+                        f"maksymalnej liczby zgłoszeń max(N1, N2) = {max_n}."
+                    )
+                prob_indices = list(range(k_from, k_to + 1))
+            else:
+                prob_indices = []
+        except ValueError as error:
+            messagebox.showerror("Błąd", str(error))
+            return
 
-        ro1 = 1
-        ro2 = 2
-        p01 = 3
-        p02 = 4
-        p11 = 5
-        p12 = 6
-        p21 = 7
-        p22 = 8
-        A1 = 9
-        A2 = 10
-        n_sr1 = 11
-        n_sr2 = 12
-        v_sr1 = 13
-        v_sr2 = 14
-        tf_sr1 = 15
-        tf_sr2 = 16
-        ts_sr1 = 17
-        ts_sr2 = 18
-        m0_sr1 = 19
-        m0_sr2 = 20
-
-        self.results.set("ro", ro1, ro2)
-        self.results.set("p0", p01, p02)
-        self.results.set("p1", p11, p12)
-        self.results.set("p2", p21, p22)
-        self.results.set("A", A1, A2)
-        self.results.set("n_śr", n_sr1, n_sr2)
-        self.results.set("v_śr", v_sr1, v_sr2)
-        self.results.set("tf_śr", tf_sr1, tf_sr2)
-        self.results.set("ts_śr", ts_sr1, ts_sr2)
-        self.results.set("m0_śr", m0_sr1, m0_sr2)
-
+        self.results.set_probability_rows(prob_indices)
+        self.results.set("ro", format_metric(res1.ro), format_metric(res2.ro))
+        self.results.set("p0", format_metric(res1.p0), format_metric(res2.p0))
+        for k in prob_indices:
+            if k != 0:
+                self.results.set(
+                    f"p{k}",
+                    format_metric(res1.probability(k)),
+                    format_metric(res2.probability(k)),
+                )
+        self.results.set("A", format_metric(res1.A), format_metric(res2.A))
+        self.results.set("n_śr", format_metric(res1.n_sr), format_metric(res2.n_sr))
+        self.results.set("v_śr", format_metric(res1.v_sr), format_metric(res2.v_sr))
+        self.results.set("tf_śr", format_metric(res1.tf_sr), format_metric(res2.tf_sr))
+        self.results.set("ts_śr", format_metric(res1.ts_sr), format_metric(res2.ts_sr))
+        self.results.set("m0_śr", format_metric(res1.m0_sr), format_metric(res2.m0_sr))
