@@ -2,9 +2,8 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from ...constants import (ACCENT, BAD_BG, BAD_FG, BORDER, CARD_BG, GOOD_BG, GOOD_FG, MUTED,
-                        NEUTRAL_BG, NEUTRAL_FG, PANEL_BG, ROW_ALT_BG, TEXT)
-from .optimization import EXACT_SEARCH_LIMIT, format_report
+from ...constants import (ACCENT, BAD_FG, BORDER, CARD_BG, GOOD_FG, MUTED, PANEL_BG,
+                          ROW_ALT_BG, TEXT)
 
 PAD = 12
 PREFERRED_FONTS = ("Segoe UI", "SF Pro Text", "Helvetica Neue", "Inter", "Noto Sans",
@@ -24,57 +23,6 @@ def _make_fonts(root):
         "body": make(), "bold": make(weight="bold"), "small": make(-1),
         "head": make(2, "bold"), "big": make(14, "bold"), "title": make(4, "bold"),
     }
-
-
-class ConvergenceChart(tk.Canvas):
-    def __init__(self, parent, fonts):
-        super().__init__(parent, height=170, bg=CARD_BG, highlightthickness=1,
-                         highlightbackground=BORDER)
-        self.fonts = fonts
-        self.values = []
-        self.bind("<Configure>", lambda _e: self.redraw())
-
-    def set_values(self, values):
-        self.values = list(values)
-        self.redraw()
-
-    def redraw(self):
-        self.delete("all")
-        w, h = self.winfo_width(), self.winfo_height()
-        values = self.values
-        if w < 120 or len(values) < 2:
-            return
-        left, right, top, bottom = 64, 18, 14, 28
-        lo, hi = min(values), max(values)
-        if hi - lo < 1e-12:  # flat line
-            pad = abs(hi) * 0.05 or 1.0
-            lo, hi = lo - pad, hi + pad
-        n = len(values)
-
-        def x(i):
-            return left + (w - left - right) * i / (n - 1)
-
-        def y(v):
-            return top + (h - top - bottom) * (1 - (v - lo) / (hi - lo))
-
-        digits = 4 if hi - lo < 1 else 2
-        for k in range(4):
-            val = lo + (hi - lo) * k / 3
-            self.create_line(left, y(val), w - right, y(val), fill="#e5e9ed")
-            self.create_text(left - 8, y(val), text=f"{val:.{digits}f}", anchor="e",
-                             fill=MUTED, font=self.fonts["small"])
-        self.create_text(left, h - 10, text="start", anchor="w", fill=MUTED,
-                         font=self.fonts["small"])
-        self.create_text(w - right, h - 10, text=f"iteracja {n - 1}", anchor="e",
-                         fill=MUTED, font=self.fonts["small"])
-
-        points = [x(0), y(values[0])]
-        for i in range(1, n):
-            points += [x(i), y(values[i - 1]), x(i), y(values[i])]
-        self.create_line(*points, fill=ACCENT, width=2)
-        r = 4
-        self.create_oval(x(n - 1) - r, y(values[-1]) - r, x(n - 1) + r, y(values[-1]) + r,
-                         fill=ACCENT, outline=CARD_BG, width=2)
 
 
 class ResultsPanel(tk.Frame):
@@ -112,7 +60,6 @@ class ResultsPanel(tk.Frame):
         self._reset_body()
         self._cards(result)
         self._characteristics(result.metrics)
-        self._convergence(result)
         self.canvas.yview_moveto(0)
 
     # --------------------------------------------------------- helpers --
@@ -190,29 +137,3 @@ class ResultsPanel(tk.Frame):
                      anchor="w").grid(row=0, column=1, sticky="w")
             tk.Label(line, text=value, bg=bg, fg=TEXT, font=self.fonts["bold"],
                      anchor="e").grid(row=0, column=2, padx=PAD, sticky="e")
-
-    def _convergence(self, r):
-        self._section("Przebieg algorytmu")
-        chart = ConvergenceChart(self.inner, self.fonts)
-        chart.pack(fill="x", padx=PAD)
-        chart.set_values(r.history)
-
-        tk.Label(self.inner, text="Iteracje, w których poprawiono najlepsze rozwiązanie",
-                 bg=PANEL_BG, fg=MUTED, font=self.fonts["small"], anchor="w"
-                 ).pack(fill="x", padx=PAD, pady=(10, 3))
-        holder = tk.Frame(self.inner, bg=PANEL_BG)
-        holder.pack(fill="x", padx=PAD)
-        columns = ("iter", "m", "N", "Z")
-        table = ttk.Treeview(holder, columns=columns, show="headings",
-                             height=min(max(len(r.improvements), 1), 6))
-        for column, title, width in (("iter", "Iteracja", 90), ("m", "m", 80),
-                                     ("N", "N", 80), ("Z", "Z", 160)):
-            table.heading(column, text=title)
-            table.column(column, width=width, anchor="e" if column != "iter" else "center")
-        for it, value, m, N in r.improvements:
-            table.insert("", "end", values=("start" if it == 0 else it, m, N, f"{value:.6f}"))
-        scrollbar = ttk.Scrollbar(holder, orient="vertical", command=table.yview)
-        table.configure(yscrollcommand=scrollbar.set)
-        if len(r.improvements) > 6:
-            scrollbar.pack(side="right", fill="y")
-        table.pack(side="left", fill="x", expand=True)

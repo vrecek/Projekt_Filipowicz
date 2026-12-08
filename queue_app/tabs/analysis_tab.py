@@ -1,7 +1,8 @@
 from tkinter import messagebox, ttk
 
-from ..model import analyse_system, format_metric, parse_float, parse_int
-from ..widgets import ParamForm, RangePanel, ResultsTable, vertical_separator
+from ..model import analyse_system, parse_float, parse_int
+from ..widgets import ParamForm, RangePanel, vertical_separator
+from .analysis_results import AnalysisResults
 
 
 class AnalysisTab(ttk.Frame):
@@ -29,7 +30,7 @@ class AnalysisTab(ttk.Frame):
 
         self.params.vars[3][0].trace_add("write", self._sync_max_to)
 
-        self.results = ResultsTable(self, columns=1)
+        self.results = AnalysisResults(self)
         self.results.pack(fill="both", expand=True, padx=10, pady=(5, 10))
 
     def _sync_max_to(self, *_args):
@@ -55,24 +56,12 @@ class AnalysisTab(ttk.Frame):
             res = analyse_system(lam, mu, m, N)
 
             if calc_probs:
-                probs = res.probabilities_in_range(k_from, k_to)
+                res.probabilities_in_range(k_from, k_to)
                 prob_indices = list(range(k_from, k_to + 1))
             else:
-                probs = {}
                 prob_indices = []
         except ValueError as error:
             messagebox.showerror("Błąd", str(error))
             return
 
-        self.results.set_probability_rows(prob_indices)
-        self.results.set("ro", format_metric(res.ro))
-        self.results.set("p0", format_metric(res.p0))
-        for k, pk in probs.items():
-            if k != 0:
-                self.results.set(f"p{k}", format_metric(pk))
-        self.results.set("A", format_metric(res.A))
-        self.results.set("n_śr", format_metric(res.n_sr))
-        self.results.set("v_śr", format_metric(res.v_sr))
-        self.results.set("tf_śr", format_metric(res.tf_sr))
-        self.results.set("ts_śr", format_metric(res.ts_sr))
-        self.results.set("m0_śr", format_metric(res.m0_sr))
+        self.results.show(res, prob_indices)

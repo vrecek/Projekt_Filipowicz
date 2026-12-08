@@ -15,8 +15,10 @@ def _to_float(text, name):
 
 
 class OptimizationTab(ttk.Frame):
-    def __init__(self, parent):
+    def __init__(self, parent, on_go_to_compare):
         super().__init__(parent)
+        self.on_go_to_compare = on_go_to_compare
+        self._result = None
 
         top = ttk.Frame(self)
         top.pack(fill="x", padx=10, pady=10)
@@ -52,6 +54,10 @@ class OptimizationTab(ttk.Frame):
         ])
         self.costs.pack(side="left")
 
+        self.go_compare_button = ttk.Button(
+            self, text="Idź do porównania", command=self.go_to_comparison
+        )
+
         self.results = ResultsPanel(self)
         self.results.pack(fill="both", expand=True, padx=10, pady=(5, 10))
 
@@ -78,3 +84,10 @@ class OptimizationTab(ttk.Frame):
             messagebox.showerror("Błąd", str(error))
             return
         self.results.show(result)
+        self._result = result
+        self.go_compare_button.pack(side="bottom", padx=10, pady=(0, 10))
+
+    def go_to_comparison(self):
+        if self._result is not None:
+            print(self._result)
+            self.on_go_to_compare(self._result)

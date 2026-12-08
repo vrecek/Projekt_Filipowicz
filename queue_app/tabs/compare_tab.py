@@ -1,7 +1,8 @@
 from tkinter import messagebox, ttk
 
-from ..model import analyse_system, format_metric, parse_float, parse_int
-from ..widgets import ParamForm, RangePanel, ResultsTable, vertical_separator
+from ..model import analyse_system, parse_float, parse_int
+from ..widgets import ParamForm, RangePanel, vertical_separator
+from .comparison_results import ComparisonResults
 
 
 class CompareTab(ttk.Frame):
@@ -20,7 +21,7 @@ class CompareTab(ttk.Frame):
                 ("Maksymalna liczba zgłoszeń", 4, 1),
             ],
             columns=2,
-            headers=["System 1:", "System 2:"],
+            headers=["System przed optymalizacją:", "System po optymalizacji:"],
         )
         self.params.pack(side="left", fill="x", expand=True)
 
@@ -32,8 +33,28 @@ class CompareTab(ttk.Frame):
         self.params.vars[3][0].trace_add("write", self._sync_max_to)
         self.params.vars[3][1].trace_add("write", self._sync_max_to)
 
-        self.results = ResultsTable(self, columns=2, headers=["System 1:", "System 2:"])
+        self.results = ComparisonResults(self)
         self.results.pack(fill="both", expand=True, padx=10, pady=(5, 10))
+        self.objective_costs = None
+
+    def set_optimized_system(self, lam, mu, m, N, c1, c2, revenue):
+        values = (lam, mu, m, N)
+        for row, value in zip(self.params.vars, values):
+            row[1].set(str(value))
+        self.objective_costs = (c1, c2, revenue)
+
+        try:
+            max_n = max(parse_int(self.params.vars[3][0].get(), "N"), N)
+        except ValueError:
+            max_n = N
+        self.range_panel.set_max_to(max_n)
+        for range_var in (self.range_panel.range_from, self.range_panel.range_to):
+            try:
+                index = parse_int(range_var.get(), "zakres indeksów")
+            except ValueError:
+                continue
+            if index > max_n:
+                range_var.set(str(max_n))
 
     def _sync_max_to(self, *_args):
         valid_ns = []
@@ -59,8 +80,8 @@ class CompareTab(ttk.Frame):
 
     def compare(self):
         try:
-            res1 = self._analyse_column(0, "System 1")
-            res2 = self._analyse_column(1, "System 2")
+            res1 = self._analyse_column(0, "System przed optymalizacją")
+            res2 = self._analyse_column(1, "System po optymalizacji")
 
             calc_probs = self.range_panel.calc_probabilities.get()
             if calc_probs:
@@ -88,19 +109,4 @@ class CompareTab(ttk.Frame):
             messagebox.showerror("Błąd", str(error))
             return
 
-        self.results.set_probability_rows(prob_indices)
-        self.results.set("ro", format_metric(res1.ro), format_metric(res2.ro))
-        self.results.set("p0", format_metric(res1.p0), format_metric(res2.p0))
-        for k in prob_indices:
-            if k != 0:
-                self.results.set(
-                    f"p{k}",
-                    format_metric(res1.probability(k)),
-                    format_metric(res2.probability(k)),
-                )
-        self.results.set("A", format_metric(res1.A), format_metric(res2.A))
-        self.results.set("n_śr", format_metric(res1.n_sr), format_metric(res2.n_sr))
-        self.results.set("v_śr", format_metric(res1.v_sr), format_metric(res2.v_sr))
-        self.results.set("tf_śr", format_metric(res1.tf_sr), format_metric(res2.tf_sr))
-        self.results.set("ts_śr", format_metric(res1.ts_sr), format_metric(res2.ts_sr))
-        self.results.set("m0_śr", format_metric(res1.m0_sr), format_metric(res2.m0_sr))
+        self.results.show(res1, res2, prob_indices, self.objective_costs)
