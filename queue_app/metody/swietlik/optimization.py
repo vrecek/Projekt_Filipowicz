@@ -1,5 +1,6 @@
 # Z(m, N) = C1 * m + C2 * v_śr - R * A
 
+import math
 import random
 from dataclasses import dataclass, field
 
@@ -18,9 +19,16 @@ GAMMA_MODES = {
 # ------------------------------------------------------------- settings --
 def _number(value, name, kind=float):
     try:
-        return kind(float(str(value).replace(",", ".")))
+        number = float(str(value).replace(",", "."))
     except ValueError:
         raise ValueError(f"Nieprawidłowa wartość: {name}.") from None
+    if not math.isfinite(number):
+        raise ValueError(f"Wartość musi być skończona: {name}.")
+    if kind is int:
+        if not number.is_integer():
+            raise ValueError(f"Wartość musi być liczbą całkowitą: {name}.")
+        return int(number)
+    return number
 
 
 @dataclass
@@ -64,14 +72,15 @@ class FireflySettings:
             raise ValueError("Minimalne wartości m i N muszą być ≥ 1.")
         if self.min_m > self.max_m or self.min_n > self.max_n:
             raise ValueError("Wartość minimalna nie może przekraczać maksymalnej.")
-        if not 0 <= self.beta0 <= 1:
+        if not math.isfinite(self.beta0) or not 0 <= self.beta0 <= 1:
             raise ValueError("Maksimum atrakcyjności β0 musi należeć do przedziału [0, 1].")
-        if self.gamma < 0:
-            raise ValueError("Współczynnik absorpcji γ nie może być ujemny.")
+        if not math.isfinite(self.gamma) or self.gamma < 0:
+            raise ValueError("Współczynnik absorpcji γ musi być skończony i nieujemny.")
         if self.gamma_mode not in GAMMA_MODES:
             raise ValueError("Nieprawidłowy tryb współczynnika absorpcji.")
-        if self.u_min > self.u_max:
-            raise ValueError("Dolna granica kroku losowego (min u) przekracza górną (max u).")
+        if (not math.isfinite(self.u_min) or not math.isfinite(self.u_max)
+                or self.u_min > self.u_max):
+            raise ValueError("Kroki losowe muszą być skończone, a min u nie może przekraczać max u.")
 
     def summary_parts(self):
         gamma = {GAMMA_FIXED: f"γ = {self.gamma:g}",
@@ -115,7 +124,11 @@ def optimise_system(lam, mu, n_fixed, c1, c2, revenue, optimise_n, settings):
 
     s = settings
     if optimise_n:
-        n_lo, n_hi = s.min_n, s.max_n
+        n_lo, n_hi = max(s.min_n, s.min_m), s.max_n
+        if n_lo > n_hi:
+            raise ValueError(
+                "Zakres N nie zawiera wartości pozwalającej na minimalną liczbę kanałów m."
+            )
         m_lo, m_hi = s.min_m, s.max_m
     else:
         if n_fixed < 1:
@@ -137,9 +150,12 @@ def optimise_system(lam, mu, n_fixed, c1, c2, revenue, optimise_n, settings):
         return cache[key][0]
 
     def decode(x):
-        m = int(round(x[0]))
-        N = int(round(x[1])) if optimise_n else n_fixed
-        return min(m, N), N
+        if optimise_n:
+            N = min(max(int(round(x[1])), n_lo), n_hi)
+        else:
+            N = n_fixed
+        m = min(max(int(round(x[0])), m_lo), min(m_hi, N))
+        return m, N
 
     lower, upper = [m_lo], [m_hi]
     if optimise_n:

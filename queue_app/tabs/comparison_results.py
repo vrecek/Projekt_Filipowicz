@@ -102,11 +102,12 @@ class ComparisonResults(tk.Frame):
         for child in self.content.winfo_children():
             child.destroy()
 
-        before_z = after_z = None
-        if objective_costs is not None:
-            c1, c2, revenue = objective_costs
-            before_z = c1 * before.m + c2 * before.v_sr - revenue * before.A
-            after_z = c1 * after.m + c2 * after.v_sr - revenue * after.A
+        using_default_costs = objective_costs is None
+        if using_default_costs:
+            objective_costs = (1.0, 4.0, 10.0)
+        c1, c2, revenue = objective_costs
+        before_z = c1 * before.m + c2 * before.v_sr - revenue * before.A
+        after_z = c1 * after.m + c2 * after.v_sr - revenue * after.A
 
         self._summary_cards(before_z, after_z)
         tk.Label(
@@ -118,14 +119,12 @@ class ComparisonResults(tk.Frame):
             anchor="w",
         ).pack(fill="x", padx=12, pady=(8, 0))
         self._section("Szczegółowe wyniki")
-        if objective_costs is not None:
-            text = (
-                f"Z = C1 × m + C2 × v_śr − R × A"
-                f"   ·   C1={c1:g}, C2={c2:g}, R={revenue:g}"
-                "   ·   niższe Z oznacza lepszy wynik"
-            )
-        else:
-            text = "Koszt i zysk są dostępne po przejściu z zakładki Optymalizacja."
+        text = (
+            f"Z = C1 × m + C2 × v_śr − R × A"
+            f"   ·   C1={c1:g}, C2={c2:g}, R={revenue:g}"
+            "   ·   niższe Z oznacza lepszy wynik"
+            + ("   ·   domyślne wartości" if using_default_costs else "")
+        )
         tk.Label(
             self.content,
             text=text,
@@ -303,10 +302,9 @@ class ComparisonResults(tk.Frame):
         add_metric("Średni czas w systemie  ts_śr", before.ts_sr, after.ts_sr)
         add_metric("Średnia liczba zajętych kanałów  m0_śr", before.m0_sr, after.m0_sr)
 
-        if before_z is not None and after_z is not None:
-            add_section("Koszt i zysk")
-            add_metric("Funkcja kosztu  Z", before_z, after_z)
-            add_metric("Zysk netto  −Z", -before_z, -after_z)
+        add_section("Koszt i zysk")
+        add_metric("Funkcja kosztu  Z", before_z, after_z)
+        add_metric("Zysk netto  −Z", -before_z, -after_z)
 
     @staticmethod
     def _percent_change(before, after):

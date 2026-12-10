@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from .firefly import firefly_algorithm
 from .optimization import FireflySettings, GAMMA_MODES
 
+SCHWEFEL_OPTIMUM_COORDINATE = 420.9687462275036
 SCHWEFEL_MINIMUM = 418.9828872724338
 
 
@@ -39,7 +40,7 @@ BENCHMARKS = {
                                          -5.12, 5.12, 0.0),
     "Rastrigin": BenchmarkFunction("Rastrigin", rastrigin, -5.12, 5.12, 0.0),
     "Schwefel": BenchmarkFunction("Schwefel", schwefel, -500.0, 500.0,
-                                   SCHWEFEL_MINIMUM),
+                                   SCHWEFEL_OPTIMUM_COORDINATE),
 }
 
 
@@ -50,7 +51,7 @@ class BenchmarkResult:
     settings: FireflySettings
     position: list
     value: float
-    #evaluations: int
+    evaluations: int
     history: list
     tolerance: float
     converged: bool
@@ -78,7 +79,7 @@ def run_benchmark(function_name, dimension, settings, tolerance=1e-6):
         target_value=0.0, target_tolerance=tolerance,
     )
     return BenchmarkResult(function, dimension, settings, result.best_position,
-                           result.best_value, #result.evaluations,
+                           result.best_value, result.evaluations,
                            [value for value, _ in result.history], tolerance,
                            result.converged)
 
@@ -96,11 +97,13 @@ def format_benchmark_report(result):
         f"Znane minimum: x_i = {result.function.optimum_coordinate:g}, f(x) = 0",
         f"Tolerancja stopu: {result.tolerance:g}",
         f"Znalezione f(x): {result.value:.10f}",
-        f"Różnica od minimum: {result.value:.10f}",
+        f"Różnica od minimum: {abs(result.value):.10f}",
         f"Znaleziony punkt: [{coordinates}]",
-        #f"Oceny funkcji: {result.evaluations}",
+        f"Oceny funkcji: {result.evaluations}",
         f"Iteracje: {len(result.history) - 1}/{s.iterations} "
         f"({'przedwczesny stop' if result.converged else 'osiągnięto limit'}), "
-        f"rój: {s.fireflies}, ziarno: "
+        f"Rój: {s.fireflies}, β0: {s.beta0:g}, γ: {s.gamma:g}, "
+        f"tryb γ: {s.gamma_mode}",
+        f"Krok losowy: [{s.u_min:g}, {s.u_max:g}], ziarno: "
         f"{s.seed if s.seed else 'losowe'}",
     ])

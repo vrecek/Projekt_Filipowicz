@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from .constants import APP_TITLE, BANNER_BG, BANNER_FG, MODEL_NAME, WINDOW_BG
+from .constants import APP_TITLE, BANNER_BG, BANNER_FG, CARD_BG, MODEL_NAME, WINDOW_BG
 from .tabs import AnalysisTab, BenchmarkTab, CompareTab, OptimizationTab, OptionsTab
 
 DEFAULT_FONT_SIZE = 10
@@ -60,7 +60,11 @@ class QueueApp(tk.Tk):
             )
 
     def _configure_styles(self):
-        ttk.Style(self).configure("TButton", padding=(10, 6))
+        style = ttk.Style(self)
+        style.configure("TButton", padding=(10, 6))
+        style.configure("TEntry", padding=(6, 4), fieldbackground=CARD_BG)
+        style.configure("TSpinbox", padding=(6, 4), fieldbackground=CARD_BG)
+        style.configure("TCombobox", padding=(5, 3), fieldbackground=CARD_BG)
 
     def set_font_size(self, size):
         self._capture_font_sizes()

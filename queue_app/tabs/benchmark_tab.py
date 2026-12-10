@@ -1,10 +1,211 @@
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
 from ..dialogs import ParamsDialog
-from ..metody.swietlik.benchmarks import BENCHMARKS, format_benchmark_report, run_benchmark
+from ..metody.swietlik.benchmarks import BENCHMARKS, run_benchmark
 from ..metody.swietlik.optimization import FireflySettings
+from ..constants import (
+    ACCENT,
+    BORDER,
+    CARD_BG,
+    GOOD_FG,
+    MUTED,
+    PANEL_BG,
+    ROW_ALT_BG,
+    TEXT,
+)
 from ..widgets import vertical_separator
+
+
+class BenchmarkResults(tk.Frame):
+    def __init__(self, parent):
+        super().__init__(
+            parent,
+            bg=PANEL_BG,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+        )
+        base = tkfont.nametofont("TkDefaultFont")
+        family = base.actual("family")
+        size = max(abs(int(base.cget("size"))), 10)
+        self.fonts = {
+            "body": tkfont.Font(self, family=family, size=size),
+            "bold": tkfont.Font(self, family=family, size=size, weight="bold"),
+            "small": tkfont.Font(self, family=family, size=size - 1),
+            "head": tkfont.Font(self, family=family, size=size + 2, weight="bold"),
+            "value": tkfont.Font(self, family=family, size=size + 7, weight="bold"),
+        }
+
+        header = tk.Frame(self, bg=PANEL_BG)
+        header.pack(fill="x", padx=12, pady=(10, 4))
+        tk.Label(
+            header,
+            text="Wyniki testu",
+            bg=PANEL_BG,
+            fg=TEXT,
+            font=self.fonts["head"],
+            anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            header,
+            text="Podsumowanie jakości rozwiązania i ustawień użytych w bieżącym teście.",
+            bg=PANEL_BG,
+            fg=MUTED,
+            font=self.fonts["small"],
+            anchor="w",
+        ).pack(fill="x")
+
+        body = tk.Frame(self, bg=PANEL_BG)
+        body.pack(fill="both", expand=True)
+        self.canvas = tk.Canvas(body, bg=PANEL_BG, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.content = tk.Frame(self.canvas, bg=PANEL_BG)
+        window = self.canvas.create_window((0, 0), window=self.content, anchor="nw")
+        self.content.bind(
+            "<Configure>",
+            lambda _event: self.canvas.configure(scrollregion=self.canvas.bbox("all")),
+        )
+        self.canvas.bind(
+            "<Configure>",
+            lambda event: self.canvas.itemconfigure(window, width=event.width),
+        )
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind_all(sequence, self._on_wheel, add="+")
+        self._empty()
+
+    def _empty(self):
+        tk.Label(
+            self.content,
+            text="Wybierz funkcję, ustaw parametry i uruchom test, aby zobaczyć wyniki.",
+            bg=PANEL_BG,
+            fg=MUTED,
+            font=self.fonts["body"],
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=14)
+
+    def show(self, result):
+        for child in self.content.winfo_children():
+            child.destroy()
+
+        cards = tk.Frame(self.content, bg=PANEL_BG)
+        cards.pack(fill="x", padx=12, pady=(8, 0))
+        status = "Cel osiągnięty" if result.converged else "Limit iteracji"
+        status_color = GOOD_FG if result.converged else ACCENT
+        values = (
+            ("Najlepsza wartość f(x)", f"{result.value:.8g}", ACCENT),
+            ("Różnica od minimum", f"{abs(result.value):.8g}", ACCENT),
+            ("Status", status, status_color),
+            ("Oceny funkcji", str(result.evaluations), ACCENT),
+        )
+        for column, (caption, value, color) in enumerate(values):
+            cards.columnconfigure(column, weight=1, uniform="benchmark-cards")
+            card = tk.Frame(
+                cards,
+                bg=CARD_BG,
+                highlightthickness=1,
+                highlightbackground=BORDER,
+            )
+            card.grid(
+                row=0,
+                column=column,
+                sticky="nsew",
+                padx=(0 if column == 0 else 8, 0),
+            )
+            tk.Frame(card, bg=color, height=4).pack(fill="x")
+            tk.Label(
+                card,
+                text=caption,
+                bg=CARD_BG,
+                fg=MUTED,
+                font=self.fonts["small"],
+                anchor="w",
+            ).pack(fill="x", padx=10, pady=(8, 0))
+            tk.Label(
+                card,
+                text=value,
+                bg=CARD_BG,
+                fg=color,
+                font=self.fonts["value"],
+                anchor="w",
+            ).pack(fill="x", padx=10, pady=(0, 8))
+
+        tk.Label(
+            self.content,
+            text="Szczegóły testu",
+            bg=PANEL_BG,
+            fg=TEXT,
+            font=self.fonts["head"],
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(14, 6))
+        details = tk.Frame(
+            self.content,
+            bg=CARD_BG,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+        )
+        details.pack(fill="x", padx=12, pady=(0, 12))
+
+        settings = result.settings
+        coordinates = ", ".join(f"{value:.6f}" for value in result.position[:10])
+        if result.dimension > 10:
+            coordinates += ", …"
+        rows = [
+            ("Funkcja testowa", result.function.label),
+            ("Wymiar", str(result.dimension)),
+            ("Zakres", f"[{result.function.lower:g}, {result.function.upper:g}]"),
+            ("Znane minimum", f"xᵢ = {result.function.optimum_coordinate:g}, f(x) = 0"),
+            ("Tolerancja", f"{result.tolerance:g}"),
+            ("Iteracje", f"{len(result.history) - 1}/{settings.iterations}"),
+            ("Wielkość roju", str(settings.fireflies)),
+            ("Parametry ruchu", f"β₀ = {settings.beta0:g}, γ = {settings.gamma:g} "
+             f"({settings.gamma_mode})"),
+            ("Krok losowy", f"[{settings.u_min:g}, {settings.u_max:g}]"),
+            ("Ziarno", str(settings.seed) if settings.seed else "losowe"),
+            ("Znaleziony punkt", f"[{coordinates}]"),
+        ]
+        for index, (label, value) in enumerate(rows):
+            background = CARD_BG if index % 2 == 0 else ROW_ALT_BG
+            row = tk.Frame(details, bg=background)
+            row.pack(fill="x")
+            row.columnconfigure(1, weight=1)
+            tk.Label(
+                row,
+                text=label,
+                bg=background,
+                fg=MUTED,
+                font=self.fonts["body"],
+                anchor="w",
+                width=22,
+            ).grid(row=0, column=0, padx=(10, 8), pady=5, sticky="w")
+            tk.Label(
+                row,
+                text=value,
+                bg=background,
+                fg=TEXT,
+                font=self.fonts["bold"],
+                anchor="w",
+                justify="left",
+                wraplength=680,
+            ).grid(row=0, column=1, padx=(0, 10), pady=5, sticky="ew")
+        self.canvas.yview_moveto(0)
+
+    def _on_wheel(self, event):
+        widget = self.winfo_containing(event.x_root, event.y_root)
+        while widget is not None and widget is not self:
+            widget = widget.master
+        if widget is None:
+            return
+        if event.num == 4:
+            step = -2
+        elif event.num == 5:
+            step = 2
+        else:
+            step = -2 if event.delta > 0 else 2
+        self.canvas.yview_scroll(step, "units")
 
 
 class BenchmarkTab(ttk.Frame):
@@ -53,9 +254,8 @@ class BenchmarkTab(ttk.Frame):
                    command=self.test).pack(fill="x")
 
         self.settings = ParamsDialog.DEFAULTS.copy()
-        self.output = tk.Text(self, wrap="word", height=14, padx=12, pady=10,
-                              state="disabled", font=("Consolas", 10))
-        self.output.pack(fill="both", expand=True, padx=10, pady=(5, 10))
+        self.results = BenchmarkResults(self)
+        self.results.pack(fill="both", expand=True, padx=10, pady=(5, 10))
 
     def _update_description(self, _event=None):
         spec = BENCHMARKS[self.function.get()]
@@ -80,12 +280,8 @@ class BenchmarkTab(ttk.Frame):
             tolerance = float(self.tolerance.get().replace(",", "."))
             settings = FireflySettings.from_dict(self.settings)
             result = run_benchmark(self.function.get(), dimension, settings, tolerance)
-            report = format_benchmark_report(result)
         except (ValueError, KeyError) as error:
             messagebox.showerror("Błąd", str(error))
             return
 
-        self.output.configure(state="normal")
-        self.output.delete("1.0", "end")
-        self.output.insert("1.0", report)
-        self.output.configure(state="disabled")
+        self.results.show(result)
