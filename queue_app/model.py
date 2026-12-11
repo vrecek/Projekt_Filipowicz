@@ -8,7 +8,7 @@ Model opisuje markowowski system zamknięty ze skończonym źródłem zgłoszeń
 - N: maksymalna liczba zgłoszeń w systemie równa liczebności populacji źródeł (N ≥ 1),
 - F: skończona populacja źródeł zgłoszeń (system zamknięty).
 """
-
+#model.py
 from dataclasses import dataclass
 import math
 

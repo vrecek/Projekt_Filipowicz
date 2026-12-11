@@ -4,6 +4,7 @@ from tkinter import messagebox, ttk
 from ..dialogs import ParamsDialog
 from queue_app.metody.swietlik.optimization import FireflySettings, optimise_system
 from queue_app.metody.swietlik.results_view import ResultsPanel
+from ..objectives import get_objective
 from ..widgets import ParamForm, vertical_separator
 
 
@@ -79,7 +80,8 @@ class OptimizationTab(ttk.Frame):
             revenue = _to_float(self.costs.vars[2][0].get(), "zysk R")
             settings = FireflySettings.from_dict(self.settings)
             result = optimise_system(lam, mu, n_fixed, c1, c2, revenue,
-                                     self.optimise_n.get(), settings)
+                                     self.optimise_n.get(), settings,
+                                     objective=get_objective())
         except ValueError as error:
             messagebox.showerror("Błąd", str(error))
             return

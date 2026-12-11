@@ -1,9 +1,11 @@
+# results_view.py
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
 from ...constants import (ACCENT, BAD_FG, BORDER, CARD_BG, GOOD_FG, MUTED, PANEL_BG,
                           ROW_ALT_BG, TEXT)
+from ...objectives import PROFIT
 
 PAD = 12
 PREFERRED_FONTS = ("Segoe UI", "SF Pro Text", "Helvetica Neue", "Inter", "Noto Sans",
@@ -60,6 +62,7 @@ class ResultsPanel(tk.Frame):
         self._reset_body()
         self._cards(result)
         self._characteristics(result.metrics)
+        self._run(result)
         self.canvas.yview_moveto(0)
 
     # --------------------------------------------------------- helpers --
@@ -94,14 +97,89 @@ class ResultsPanel(tk.Frame):
         self.canvas.yview_scroll(step, "units")
 
     # -------------------------------------------------------- sections --
+    def _line(self, parent, text, colour=TEXT):
+        label = tk.Label(parent, text=text, bg=CARD_BG, fg=colour, font=self.fonts["body"],
+                         anchor="w", justify="left")
+        label.pack(fill="x", padx=PAD, pady=2)
+        label.bind("<Configure>", lambda e: label.configure(wraplength=e.width - 8))
+
+    def _run(self, r):
+        self._section("Przebieg algorytmu")
+        box = self._box()
+        self._line(box, f"Funkcja celu:  {r.objective}", MUTED)
+        self._line(box, "Parametry:  " + ",  ".join(r.settings.summary_parts()), MUTED)
+        last = r.improvements[-1][0]
+        self._line(box, f"Najlepsze rozwiązanie znalezione w iteracji: {last}"
+                        + ("  (już w roju początkowym)" if last == 0 else ""))
+        self._line(box, f"Ocenione rozwiązania: {r.designs_evaluated} z {r.search_space}")
+        if r.exact:
+            same = abs(r.exact[2] - r.cost) < 1e-9
+            self._line(box, "Przegląd zupełny: " + (
+                "wynik jest optymalny" if same else
+                f"optimum to m = {r.exact[0]}, N = {r.exact[1]}, wartość {r.exact[2]:.4f}"),
+                GOOD_FG if same else BAD_FG)
+        self._chart(box, r)
+
+        columns = ("iter", "m", "N", "wartość")
+        table = ttk.Treeview(box, columns=columns, show="headings",
+                             height=min(len(r.improvements), 8))
+        for name in columns:
+            table.heading(name, text=name)
+            table.column(name, width=80, anchor="e")
+        for it, value, m, N in r.improvements:
+            table.insert("", "end", values=(it, m, N, f"{value:.6f}"))
+        table.pack(fill="x", padx=PAD, pady=(4, PAD))
+
+    def _chart(self, parent, r):
+        chart = tk.Canvas(parent, height=200, bg=CARD_BG, highlightthickness=0)
+        chart.pack(fill="x", padx=PAD, pady=(6, 4))
+        values = r.history + r.mean_history
+        low, high = min(values), max(values)
+        if high - low < 1e-9:
+            low, high = low - 1, high + 1
+        steps = max(len(r.history) - 1, 1)
+
+        def draw(event):
+            chart.delete("all")
+            left, right, top, bottom = 70, event.width - 10, 28, 176
+            small = self.fonts["small"]
+            for value in (low, (low + high) / 2, high):
+                y = bottom - (value - low) / (high - low) * (bottom - top)
+                chart.create_line(left, y, right, y, fill=BORDER)
+                chart.create_text(left - 6, y, text=f"{value:.2f}", anchor="e",
+                                  fill=MUTED, font=small)
+            for series, colour in ((r.mean_history, MUTED), (r.history, ACCENT)):
+                points = []
+                for i, value in enumerate(series):
+                    points += [left + i / steps * (right - left),
+                               bottom - (value - low) / (high - low) * (bottom - top)]
+                if len(points) >= 4:
+                    chart.create_line(*points, fill=colour, width=2)
+            chart.create_text(left, 10, text="— najlepsza wartość", anchor="w",
+                              fill=ACCENT, font=small)
+            chart.create_text(left + 190, 10, text="— średnia roju", anchor="w",
+                              fill=MUTED, font=small)
+            chart.create_text(left, 190, text="0", fill=MUTED, font=small)
+            chart.create_text(right, 190, text=f"iteracja {steps}", anchor="e",
+                              fill=MUTED, font=small)
+
+        chart.bind("<Configure>", draw)
+
     def _cards(self, r):
         row = tk.Frame(self.inner, bg=PANEL_BG)
         row.pack(fill="x", padx=PAD, pady=(8, 0))
-        profit = -r.cost
+        if r.objective == PROFIT:
+            profit = -r.cost
+            third = ("Zysk netto  (−Z)", f"{profit:.2f}",
+                     GOOD_FG if profit >= 0 else BAD_FG)
+        else:
+            profit = r.revenue * r.metrics["A"] - r.cost
+            third = ("Zysk netto  (R·A − f(m))", f"{profit:.2f}",
+                     GOOD_FG if profit >= 0 else BAD_FG)
         cards = [
             ("Optymalna liczba kanałów  m*", str(r.m), ACCENT),
             ("Liczba zgłoszeń  N*", str(r.N), ACCENT),
-            ("Zysk netto  (−Z)", f"{profit:.2f}", GOOD_FG if profit >= 0 else BAD_FG),
+            third,
         ]
         for col, (caption, value, colour) in enumerate(cards):
             row.columnconfigure(col, weight=1, uniform="cards")

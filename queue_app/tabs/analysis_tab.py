@@ -1,5 +1,5 @@
 from tkinter import messagebox, ttk
-
+#analysis_tab.py
 from ..model import analyse_system, parse_float, parse_int
 from ..widgets import ParamForm, RangePanel, vertical_separator
 from .analysis_results import AnalysisResults

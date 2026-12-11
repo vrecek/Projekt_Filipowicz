@@ -1,4 +1,5 @@
-# Z(m, N) = C1 * m + C2 * v_śr - R * A
+# optimization.py
+# Funkcje celu: patrz objectives.py
 
 import math
 import random
@@ -6,6 +7,7 @@ from dataclasses import dataclass, field
 
 from .firefly import GAMMA_FIXED, GAMMA_RMAX, GAMMA_RMAX2, firefly_algorithm
 from ...model import compute
+from ...objectives import PROFIT, evaluate_objective
 
 EXACT_SEARCH_LIMIT = 50_000
 
@@ -110,13 +112,16 @@ class OptimizationResult:
     metrics: dict = field(default_factory=dict)
     improvements: list = field(default_factory=list)
     history: list = field(default_factory=list)
+    mean_history: list = field(default_factory=list)
     designs_evaluated: int = 0
     search_space: int = 0
     exact: tuple = None
+    objective: str = PROFIT
 
 
 # ----------------------------------------------------------------- run --
-def optimise_system(lam, mu, n_fixed, c1, c2, revenue, optimise_n, settings):
+def optimise_system(lam, mu, n_fixed, c1, c2, revenue, optimise_n, settings,
+                    objective=PROFIT):
     if lam <= 0 or mu <= 0:
         raise ValueError("Intensywności muszą być dodatnie.")
     if c1 < 0 or c2 < 0 or revenue < 0:
@@ -146,7 +151,8 @@ def optimise_system(lam, mu, n_fixed, c1, c2, revenue, optimise_n, settings):
         key = (m, N)
         if key not in cache:
             r = compute(lam, mu, m, N)
-            cache[key] = (c1 * m + c2 * r["v"] - revenue * r["A"], r)
+            value = evaluate_objective(objective, r, lam, mu, m, N, c1, c2, revenue)
+            cache[key] = (value, r)
         return cache[key][0]
 
     def decode(x):
@@ -172,11 +178,12 @@ def optimise_system(lam, mu, n_fixed, c1, c2, revenue, optimise_n, settings):
     best_m, best_n = decode(ff.best_position)
     res = OptimizationResult(
         lam=lam, mu=mu, c1=c1, c2=c2, revenue=revenue, optimise_n=optimise_n,
-        settings=s, m_range=(m_lo, m_hi), n_range=(n_lo, n_hi),
+        objective=objective, settings=s, m_range=(m_lo, m_hi), n_range=(n_lo, n_hi),
         m=best_m, N=best_n, cost=cache[(best_m, best_n)][0],
         metrics=cache[(best_m, best_n)][1], designs_evaluated=len(cache))
 
     res.history = [value for value, _ in ff.history]
+    res.mean_history = ff.mean_history
 
     previous = float("inf")
     for it, (value, pos) in enumerate(ff.history):
@@ -206,7 +213,7 @@ def format_report(r):
         f"Dane:    lam = {r.lam:g},  mi = {r.mu:g},  {n_text}",
         f"Koszty:  C1 = {r.c1:g} (kanał),  C2 = {r.c2:g} (kolejka),  "
         f"zysk R = {r.revenue:g} (obsłużone zgłoszenie)",
-        "Cel:     min Z = C1·m + C2·v_śr − R·A      (zysk netto = −Z)",
+        f"Cel:     min {r.objective}",
         f"Szukane: m ∈ [{r.m_range[0]}, {r.m_range[1]}]"
         + (f",  N ∈ [{r.n_range[0]}, {r.n_range[1]}]" if r.optimise_n else ""),
         "Metoda:  " + ",  ".join(s.summary_parts()),
@@ -224,8 +231,7 @@ def format_report(r):
         "WYNIK",
         f"  Optymalna liczba kanałów     m* = {r.m}",
         f"  Liczba zgłoszeń              N* = {r.N}",
-        f"  Funkcja celu                  Z = {r.cost:.6f}",
-        f"  Zysk netto                       {-r.cost:.6f}",
+        f"  Wartość funkcji celu              {r.cost:.6f}",
         "",
         f"  p0      = {m['p'][0]:.10f}",
         f"  A       = {m['A']:.10f}",

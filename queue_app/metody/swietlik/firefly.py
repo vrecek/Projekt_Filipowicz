@@ -1,5 +1,5 @@
 # # https://home.agh.edu.pl/~slukasik/pub/021_Lukasik_KAEiOG2011(presentation).pdf
-
+# firefly.py
 import math
 import random
 from dataclasses import dataclass, field
@@ -17,6 +17,7 @@ class FireflyResult:
     evaluations: int = 0
     gamma: float = 0.0
     converged: bool = False
+    mean_history: list = field(default_factory=list)
 
 
 def firefly_algorithm(objective, lower, upper, n_fireflies=30, iterations=40,
@@ -83,39 +84,44 @@ def firefly_algorithm(objective, lower, upper, n_fireflies=30, iterations=40,
     best_i = min(range(n_fireflies), key=cost.__getitem__)
     best_x, best_c = pop[best_i][:], cost[best_i]
     history = [(best_c, best_x[:])]
+    mean_history = [sum(cost) / n_fireflies]
     converged = (target_value is not None
                  and best_c <= target_value + target_tolerance)
 
     for _ in range(iterations):
         if converged:
             break
-        next_pop = []
-        next_cost = []
+        leader = min(range(n_fireflies), key=cost.__getitem__)
         for i in range(n_fireflies):
             candidate = pop[i][:]
+            current = cost[i]
             for j in range(n_fireflies):
-                if cost[j] < cost[i]:
-                    distance = math.hypot(
-                        *(candidate[k] - pop[j][k] for k in range(dim))
-                    )
-                    r2 = distance * distance
+                # porównanie z jasnością w AKTUALNYM położeniu świetlika i
+                if cost[j] < current:
+                    r2 = sum((candidate[k] - pop[j][k]) ** 2 for k in range(dim))
                     beta = beta0 if g == 0 else beta0 * math.exp(-g * r2)
                     u = random_step()
                     candidate = clip([
                         candidate[k] + beta * (pop[j][k] - candidate[k]) + u[k]
                         for k in range(dim)
                     ])
+                    current = evaluate(candidate)
+                    if current < best_c:
+                        best_x, best_c = candidate[:], current
+            pop[i], cost[i] = candidate, current
 
-            candidate_cost = cost[i] if candidate == pop[i] else evaluate(candidate)
-            next_pop.append(candidate)
-            next_cost.append(candidate_cost)
-            if candidate_cost < best_c:
-                best_x, best_c = candidate[:], candidate_cost
+        # najjaśniejszy świetlik porusza się losowo (Łukasik, Żak)
+        u = random_step()
+        pop[leader] = clip([pop[leader][k] + u[k] for k in range(dim)])
+        cost[leader] = evaluate(pop[leader])
+        if cost[leader] < best_c:
+            best_x, best_c = pop[leader][:], cost[leader]
 
-        pop, cost = next_pop, next_cost
         converged = (target_value is not None
                      and best_c <= target_value + target_tolerance)
 
         history.append((best_c, best_x[:]))
+        mean_history.append(sum(cost) / n_fireflies)
 
-    return FireflyResult(best_x, best_c, history, calls, g, converged)
+    return FireflyResult(best_x, best_c, history, calls, g, converged,
+                         mean_history)
